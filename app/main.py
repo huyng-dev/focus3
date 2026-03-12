@@ -38,6 +38,7 @@ async def lifespan(app: FastAPI):
         db = SessionLocal()
         try:
             generate_daily_briefing(db)
+            generate_daily_briefing(db, region="global")
         finally:
             db.close()
             

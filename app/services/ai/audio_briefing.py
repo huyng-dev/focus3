@@ -65,14 +65,18 @@ def generate_daily_briefing(db: Session, region: str = "vn") -> Optional[AudioBr
             logger.info("No summarized articles found to generate a briefing.")
             return None
             
+        # Host name and language based on region
+        host_name = "Phương Mai" if region == "vn" else "James"
+        target_lang_label = "Vietnamese" if region == "vn" else "English"
+        
         # Step 3.3: Call LLM to generate script
         prompt = f"""
-        You are the professional host named "Phương Mai" of the Focus3 News Podcast.
+        You are the professional host named "{host_name}" of the Focus3 News Podcast ({region.upper()} Edition).
         Write a 3 to 5-minute script using the provided news summaries.
         CRITICAL: Output the response wrapped in <speak> tags.
         Insert a <break time="800ms"/> when transitioning between different news categories,
         and <break time="400ms"/> between separate news items.
-        Use natural, conversational Vietnamese.
+        Use natural, conversational {target_lang_label}.
         DO NOT output any markdown blocks (like ```xml) or non-SSML text.
         
         News Summaries Payload:
@@ -115,12 +119,18 @@ def generate_daily_briefing(db: Session, region: str = "vn") -> Optional[AudioBr
         filepath = os.path.join(audio_dir, filename)
         
         try:
+            voice_params = {
+                "vn": {"language_code": "vi-VN", "name": "vi-VN-Chirp3-HD-Leda"},
+                "global": {"language_code": "en-US", "name": "en-US-Chirp3-HD-Orus"}
+            }
+            selected_voice = voice_params.get(region, voice_params["vn"])
+
             client = texttospeech.TextToSpeechClient()
             synthesis_input = texttospeech.SynthesisInput(ssml=script_text)
             
             voice = texttospeech.VoiceSelectionParams(
-                language_code="vi-VN",
-                name="vi-VN-Chirp3-HD-Leda"
+                language_code=selected_voice["language_code"],
+                name=selected_voice["name"]
             )
             
             audio_config = texttospeech.AudioConfig(
@@ -148,10 +158,11 @@ def generate_daily_briefing(db: Session, region: str = "vn") -> Optional[AudioBr
         word_count = len(script_text.split())
         estimated_duration = int(word_count / 130 * 60) # approx 130 WPM
         
+        title_prefix = "Bản tin Focus3" if region == "vn" else "Focus3 Global News"
         audio_url = f"/static/audio/{filename}"
         
         briefing_record = AudioBriefing(
-            title=f"Bản tin Focus3 - {datetime.now().strftime('%d/%m/%Y')}",
+            title=f"{title_prefix} - {datetime.now().strftime('%d/%m/%Y')}",
             audio_url=audio_url,
             duration_seconds=estimated_duration,
             region=region

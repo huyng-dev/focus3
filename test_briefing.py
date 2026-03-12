@@ -4,9 +4,14 @@ def test_briefing():
     db = SessionLocal()
     try:
         print("Starting manual briefing generation...")
-        result = generate_daily_briefing(db, region="vn")
-        if result:
-            print(f"Success! Briefing created: {result.audio_url}")
+        result1 = generate_daily_briefing(db, region="vn")
+        result2 = generate_daily_briefing(db, region="global")
+        if result1:
+            print(f"Success! Briefing created: {result1.audio_url}")
+        else:
+            print("Failed to generate briefing (maybe no articles?)")
+        if result2:
+            print(f"Success! Briefing created: {result2.audio_url}")
         else:
             print("Failed to generate briefing (maybe no articles?)")
     finally:

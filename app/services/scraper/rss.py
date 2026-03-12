@@ -1,11 +1,16 @@
 import feedparser
-from datetime import datetime
+import logging
+from datetime import datetime, timezone
+from dateutil import parser as date_parser
 from email.utils import parsedate_to_datetime
+import time
 from sqlalchemy.orm import Session
 from app.models.models import Article, Source, Category
 from app.db.database import SessionLocal
 from app.services.ranking import calculate_initial_score
 from bs4 import BeautifulSoup
+
+logger = logging.getLogger(__name__)
 
 # RSS Feeds to scrape
 RSS_FEEDS = [
@@ -42,6 +47,57 @@ RSS_FEEDS = [
     {
         "url": "https://genk.vn/rss/ai.rss",
         "source_name": "GenK",
+        "category_slug": "ai-robotics"
+    },
+
+    # --- Global: Technology ---
+    {
+        "url": "https://feeds.arstechnica.com/arstechnica/index",
+        "source_name": "Ars Technica",
+        "category_slug": "technology"
+    },
+    {
+        "url": "https://techcrunch.com/feed/",
+        "source_name": "TechCrunch",
+        "category_slug": "technology"
+    },
+    {
+        "url": "https://www.theverge.com/rss/index.xml",
+        "source_name": "The Verge",
+        "category_slug": "technology"
+    },
+
+    # --- Global: Finance & Business ---
+    {
+        "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664",
+        "source_name": "CNBC",
+        "category_slug": "finance"
+    },
+    {
+        "url": "https://finance.yahoo.com/news/rss",
+        "source_name": "Yahoo Finance",
+        "category_slug": "finance"
+    },
+    {
+        "url": "http://feeds.marketwatch.com/marketwatch/topstories/",
+        "source_name": "MarketWatch",
+        "category_slug": "finance"
+    },
+
+    # --- Global: AI & Robotics ---
+    {
+        "url": "https://www.technologyreview.com/feed/",
+        "source_name": "MIT Technology Review",
+        "category_slug": "ai-robotics"
+    },
+    {
+        "url": "https://spectrum.ieee.org/feeds/feed.rss",
+        "source_name": "IEEE Spectrum",
+        "category_slug": "ai-robotics"
+    },
+    {
+        "url": "https://www.artificialintelligence-news.com/feed/",
+        "source_name": "Artificial Intelligence News",
         "category_slug": "ai-robotics"
     }
 ]
@@ -121,15 +177,28 @@ def fetch_and_save_articles():
             feed = feedparser.parse(feed_info["url"])
             new_articles_count = 0
             
-            # Limit to top 20 entries per feed to avoid overloading
-            for entry in feed.entries[:20]:
+            # Limit to top 10 entries per feed to avoid overloading
+            for entry in feed.entries[:10]:
                 # Check if article already exists
                 exists = db.query(Article).filter(Article.original_url == entry.link).first()
                 if exists:
                     continue
                 
                 # Extract publication time
-                pub_date = parsedate_to_datetime(entry.published) if hasattr(entry, 'published') else datetime.now()
+                pub_date = datetime.now(timezone.utc)
+                if hasattr(entry, 'published_parsed') and entry.published_parsed:
+                    try:
+                        pub_date = datetime.fromtimestamp(time.mktime(entry.published_parsed), tz=timezone.utc)
+                    except Exception:
+                        pass
+                elif hasattr(entry, 'published'):
+                    try:
+                        pub_date = date_parser.parse(entry.published)
+                        # Ensure it's timezone aware for consistency
+                        if pub_date.tzinfo is None:
+                            pub_date = pub_date.replace(tzinfo=timezone.utc)
+                    except Exception:
+                        pass
                 
                 # Extract image
                 thumbnail = extract_thumbnail(entry)
@@ -158,8 +227,10 @@ def fetch_and_save_articles():
             
         print(f"[{datetime.now()}] RSS scrape completed. Triggering AI processing pipeline...")
         from app.services.ai.processor import vectorize_incoming_articles, summarize_top_articles
+        
         vectorize_incoming_articles(db)
         summarize_top_articles(db)
+        
         print(f"[{datetime.now()}] AI processing pipeline completed.")
             
     except Exception as e:

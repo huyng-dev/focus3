@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     OPENROUTER_API_KEY: Optional[str] = None
     
     # Scraper Settings
-    SCRAPER_INTERVAL_MINUTES: int = 15
+    SCRAPER_INTERVAL_MINUTES: int = 60
 
     model_config = SettingsConfigDict(
         case_sensitive=True,
