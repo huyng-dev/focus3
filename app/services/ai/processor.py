@@ -1,7 +1,9 @@
 import os
 import json
 import logging
+import re
 from typing import List
+from datetime import datetime, timezone, timedelta
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from sentence_transformers import SentenceTransformer
@@ -83,9 +85,12 @@ LANGUAGE_MAP = {
 def summarize_top_articles(db: Session):
     """
     Lazy summarization. Spend API tokens ONLY on articles that make it to the Top 3 feed
-    of the homepage for each category.
+    of the homepage for each category. Only consider articles from the last 24 hours.
     """
     try:
+        # Calculate time threshold to avoid summarizing ancient articles
+        time_threshold = datetime.now(timezone.utc) - timedelta(hours=24)
+
         categories = db.query(Category).all()
         # Define the regions we support
         regions = ["vn", "global"]
@@ -93,10 +98,11 @@ def summarize_top_articles(db: Session):
         for region in regions:
             for category in categories:
                 # For each category and region, query the top 3 articles
-                # Join with Source to filter by region
+                # Join with Source to filter by region and time
                 top_articles = db.query(Article).join(Source).filter(
                     Article.category_id == category.id,
                     Source.region == region,
+                    Article.published_at >= time_threshold,
                     Article.ai_summary.is_(None),
                     Article.description.isnot(None),
                     func.length(Article.description) > 50
@@ -155,15 +161,20 @@ def summarize_top_articles(db: Session):
                         if not content:
                             raise ValueError("Received empty content from OpenRouter")
                         
-                        # Clean potential markdown wrapping around JSON output before parsing
-                        if content.startswith("```json"):
-                            content = content[7:]
-                        if content.startswith("```"):
-                            content = content[3:]
-                        if content.endswith("```"):
-                            content = content[:-3]
-                        
-                        content = content.strip()
+                        # Use regex to find the JSON object between { and }
+                        # This handles cases where LLM might include markdown text outside the JSON
+                        json_match = re.search(r'(\{.*\})', content, re.DOTALL)
+                        if json_match:
+                            content = json_match.group(1)
+                        else:
+                            # Fallback to cleaning potential markdown wrapping if regex fails
+                            if content.startswith("```json"):
+                                content = content[7:]
+                            if content.startswith("```"):
+                                content = content[3:]
+                            if content.endswith("```"):
+                                content = content[:-3]
+                            content = content.strip()
                         
                         # Parse the JSON and update the ai_summary JSONB column
                         ai_summary_dict = json.loads(content)

@@ -177,8 +177,8 @@ def fetch_and_save_articles():
             feed = feedparser.parse(feed_info["url"])
             new_articles_count = 0
             
-            # Limit to top 10 entries per feed to avoid overloading
-            for entry in feed.entries[:10]:
+            # Limit to top 50 entries per feed to avoid overloading
+            for entry in feed.entries[:50]:
                 # Check if article already exists
                 exists = db.query(Article).filter(Article.original_url == entry.link).first()
                 if exists:
